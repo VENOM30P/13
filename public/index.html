@@ -561,10 +561,43 @@ function netTick(dt){if(!mp||!coop)return;
  for(let i=0;i<fuses.length;i++)if((U>>i)&1&&!fuses[i].got){fuses[i].got=1;fuses[i].m.visible=false}
  if((U&32)&&!doors.K.open)openDoor(doors.K,true);if((U&64)&&!doors.V.open)openDoor(doors.V,true);have=0;for(let i=0;i<fuses.length;i++)if((U>>i)&1)have++;
  if(dead&&running&&Object.values(remotes).every(a=>a.dead)){coop=false;end(false)}}
-async function startCoop(){const code=($('rc').value||'ala1').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,16)||'ala1';$('cs').textContent='Conectando…';
- try{const r=typeof claude!=='undefined'?await claude.use('room'):null;if(!r){$('cs').textContent='Co-op indisponível aqui. Abra o link do jogo numa conta com acesso a este artefato.';return}
-  mp=await r.join('w-'+code);coop=true;roomCode=code.toUpperCase();$('cs').textContent='Sala '+roomCode+' · MULTIPLAYER 3+';start();note('Sala '+roomCode+' — convide 2 ou mais pessoas!')}
- catch(e){$('cs').textContent='Não foi possível entrar na sala.';mp=null;coop=false}}
+async function startCoop(){
+ const code=($('rc').value||'ala1').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,16)||'ala1';
+ $('cs').textContent='Conectando ao servidor…';
+ try{
+  if(mp)mp.leave();
+  clearRemotes();
+  const scheme=location.protocol==='https:'?'wss://':'ws://';
+  const socket=new WebSocket(scheme+location.host);
+  let myId=null, peers={};
+  const adapter={
+   peers(){return [
+    {peer:myId,isMe:true,sameTab:true,kind:'viewer',presence:{v:1}},
+    ...Object.entries(peers).map(([peer,presence])=>({peer,kind:'viewer',presence}))
+   ]},
+   presence(presence){if(socket.readyState!==WebSocket.OPEN)return Promise.resolve();socket.send(JSON.stringify({type:'presence',presence}));return Promise.resolve()},
+   leave(){if(socket.readyState===WebSocket.OPEN)socket.close();peers={}}
+  };
+  socket.addEventListener('open',()=>socket.send(JSON.stringify({type:'join',room:code})));
+  socket.addEventListener('message',event=>{
+   let msg;try{msg=JSON.parse(event.data)}catch{return}
+   if(msg.type==='welcome'){
+    myId=msg.id;
+    for(const p of (msg.players||[]))peers[p.id]=p.presence||{};
+    mp=adapter;coop=true;roomCode=code.toUpperCase();
+    $('cs').textContent='Sala '+roomCode+' conectada · MULTIPLAYER 3+';
+    start();note('Sala '+roomCode+' — convide seus amigos pelo mesmo link!');
+   }
+   if(msg.type==='presence'&&msg.id!==myId)peers[msg.id]=msg.presence||{};
+   if(msg.type==='player-left')delete peers[msg.id];
+   if(msg.type==='player-joined'&&msg.id!==myId)peers[msg.id]=peers[msg.id]||{};
+  });
+  socket.addEventListener('error',()=>{$('cs').textContent='Falha na conexão. Verifique se o servidor está online.'});
+  socket.addEventListener('close',()=>{if(mp===adapter){mp=null;coop=false;clearRemotes();if(running)note('Conexão multiplayer encerrada.')}});
+  adapter.socket=socket;
+  mp=adapter;
+ }catch(e){$('cs').textContent='Não foi possível entrar na sala.';mp=null;coop=false}
+}
 $('bc').onclick=startCoop;$('tjmp').addEventListener('click',()=>{if(running)jump()});
 // ===== Mobile: joystick, olhar por arrasto e botões =====
 const joy={x:0,y:0};
