@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: necroterio13-online
+    runtime: node
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 18
